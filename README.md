@@ -167,8 +167,8 @@ subcommand never reaches that code.
 Build the image on this machine instead, from the `bombadil/` checkout:
 
 ```bash
-make bombadil-image                 # nix build ./bombadil#docker, docker load, tag :0.7.2-local
-# then in .env:  BOMBADIL_IMAGE=antithesishq/bombadil:0.7.2-local
+make bombadil-image                 # nix build ./bombadil#docker, docker load, tag :<version>-local (version from bombadil/Cargo.toml)
+# then in .env:  BOMBADIL_IMAGE=antithesishq/bombadil:<version>-local  (the target prints the exact tag)
 make build test
 ```
 

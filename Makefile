@@ -92,7 +92,9 @@ env: .env ## Create .env from .env.example if it does not exist
 # libghostty-vt, which SIGILLs -- exit 132 -- on CPUs without it, e.g. Intel
 # Arrow Lake / Meteor Lake). Building the image here compiles for this machine.
 # Needs the bombadil/ checkout (see CHECKOUTS.md) and nix with flakes.
-BOMBADIL_LOCAL_TAG ?= antithesishq/bombadil:0.7.2-local
+# The tag follows the version in bombadil/Cargo.toml so it tracks the checkout.
+BOMBADIL_VERSION ?= $(shell sed -n 's/^version = "\(.*\)"/\1/p' bombadil/Cargo.toml 2>/dev/null | head -1)
+BOMBADIL_LOCAL_TAG ?= antithesishq/bombadil:$(or $(BOMBADIL_VERSION),unknown)-local
 
 .PHONY: bombadil-image
 bombadil-image: ## Build the Bombadil base image from bombadil/ with nix and load it as $(BOMBADIL_LOCAL_TAG)
