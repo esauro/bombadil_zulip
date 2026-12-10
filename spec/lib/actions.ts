@@ -12,7 +12,7 @@
 // against the defaults, the random `inputs` generator typed a garbage email
 // into the username field first, and the random `clicks` generator wandered
 // off to the help center and the terms page.
-import { CharSet, type Range } from "@antithesishq/bombadil/actions";
+import { CharSet } from "@antithesishq/bombadil/actions";
 import { actions, type ActionTemplate } from "@antithesishq/bombadil/browser";
 import type { ActionGenerator } from "@antithesishq/bombadil";
 
@@ -30,9 +30,6 @@ import {
   type LoginFormState,
 } from "./dom.ts";
 
-/** Human-ish but fast typing. */
-const TYPING_DELAY: Range = [1, 20];
-
 // Key codes Bombadil knows how to press (lib/bombadil-browser-keys/src/lib.rs).
 const BACKSPACE = 8;
 const ENTER = 13;
@@ -44,10 +41,7 @@ const DELETE = 46;
  * exact text" (a Regexp would need every metacharacter escaped). */
 function typeLiteral(literal: string): ActionTemplate {
   return {
-    TypeText: {
-      text: { CharSet: CharSet.fromLiterals(literal) },
-      delayMillis: TYPING_DELAY,
-    },
+    TypeText: { text: { CharSet: CharSet.fromLiterals(literal) } },
   };
 }
 
@@ -189,12 +183,7 @@ export const exchangeMessages: ActionGenerator<ActionTemplate> = actions(
       }
       if (!box.value.includes(me.marker)) {
         return [
-          {
-            TypeText: {
-              text: { Regexp: MY_MARKER_PATTERN },
-              delayMillis: TYPING_DELAY,
-            },
-          },
+          { TypeText: { text: { Regexp: MY_MARKER_PATTERN } } },
         ];
       }
       return box.sendTarget

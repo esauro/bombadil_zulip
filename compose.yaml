@@ -21,7 +21,7 @@ x-bombadil: &bombadil
     context: .
     dockerfile: docker/bombadil/Dockerfile
     args:
-      BOMBADIL_IMAGE: ${BOMBADIL_IMAGE:-antithesishq/bombadil:0.7.2}
+      BOMBADIL_IMAGE: ${BOMBADIL_IMAGE:-antithesishq/bombadil:0.8.1}
   image: bombadil-zulip/bombadil:local
   # tini as PID 1, so the Chromium we launch ourselves gets reaped.
   init: true

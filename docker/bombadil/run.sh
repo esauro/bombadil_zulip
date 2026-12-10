@@ -207,7 +207,11 @@ log "CDP up: $(curl -sf "http://${CDP_HOST}:${CDP_PORT}/json/version" || true)"
 # random exploration begins. The same stage runs again whenever exploration
 # clicks "log out".
 # ---------------------------------------------------------------------------
-log "starting bombadil (time limit $BOMBADIL_TIME_LIMIT, output $output_path)"
+# Since Bombadil 0.8 --output-path names the trace *file* (a compressed binary
+# format with the screenshots embedded), not a directory, and its parent has to
+# exist. `bombadil trace --json` turns it back into JSON lines for jq.
+trace_file="$output_path/trace.bin"
+log "starting bombadil (time limit $BOMBADIL_TIME_LIMIT, trace $trace_file)"
 log "logging in through the web form as $ZULIP_EMAIL"
 # Bombadil's bundler resolves the specification relative to the working
 # directory, so run from the copy rather than passing an absolute path.
@@ -218,7 +222,7 @@ exec bombadil browser test-external \
     --time-limit "$BOMBADIL_TIME_LIMIT" \
     --width "$BOMBADIL_WIDTH" \
     --height "$BOMBADIL_HEIGHT" \
-    --output-path "$output_path" \
+    --output-path "$trace_file" \
     --output-path-overwrite \
     "$ZULIP_ORIGIN" \
     spec/zulip.ts

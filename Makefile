@@ -88,7 +88,7 @@ env: .env ## Create .env from .env.example if it does not exist
 	fi
 
 # The published antithesishq/bombadil image can carry code compiled for the
-# CI runner's CPU (v0.7.2 ships AVX-512 instructions in the Zig-built
+# CI runner's CPU (v0.7.2 shipped AVX-512 instructions in the Zig-built
 # libghostty-vt, which SIGILLs -- exit 132 -- on CPUs without it, e.g. Intel
 # Arrow Lake / Meteor Lake). Building the image here compiles for this machine.
 # Needs the bombadil/ checkout (see CHECKOUTS.md) and nix with flakes.
@@ -215,27 +215,31 @@ test: up ## Run both Bombadil instances to completion and fail if either reports
 	    esac; \
 	done; \
 	echo; \
-	echo "Traces: ./out/user1 and ./out/user2 -- inspect with 'make inspect INSTANCE=user1'"; \
+	echo "Traces: ./out/user1/trace.bin and ./out/user2/trace.bin -- inspect with 'make inspect INSTANCE=user1'"; \
 	exit $$failed
 
 .PHONY: inspect
 inspect: ## Open Bombadil Inspect on a trace: make inspect INSTANCE=user1
-	@if [ ! -f "out/$(INSTANCE)/trace.jsonl" ]; then \
-	    echo "No trace at out/$(INSTANCE)/trace.jsonl -- run 'make test' first."; exit 1; \
+	@# Bombadil >= 0.8 writes one binary trace file (screenshots embedded) and
+	@# `inspect` takes that file, not the directory. A trace.jsonl left over
+	@# from 0.7.x cannot be read by 0.8.x; re-run 'make test'.
+	@if [ ! -f "out/$(INSTANCE)/trace.bin" ]; then \
+	    echo "No trace at out/$(INSTANCE)/trace.bin -- run 'make test' first."; exit 1; \
 	fi
-	@# Bombadil Inspect binds 127.0.0.1 inside the container, so the
-	@# containerised fallback needs the host network namespace.
+	@# Bombadil Inspect binds 0.0.0.0 (since 0.7.8), so the containerised
+	@# fallback publishes the port on the host's loopback. That also works on
+	@# Docker Desktop, where --network host does not reach the host's localhost.
 	@if command -v bombadil >/dev/null 2>&1; then \
-	    bombadil browser inspect --port $(INSPECT_PORT) "out/$(INSTANCE)"; \
+	    bombadil browser inspect --port $(INSPECT_PORT) "out/$(INSTANCE)/trace.bin"; \
 	elif [ -x "$(BOMBADIL_LOCAL)" ]; then \
-	    "$(BOMBADIL_LOCAL)" browser inspect --port $(INSPECT_PORT) "out/$(INSTANCE)"; \
+	    "$(BOMBADIL_LOCAL)" browser inspect --port $(INSPECT_PORT) "out/$(INSTANCE)/trace.bin"; \
 	else \
 	    echo "Using the container image; open http://127.0.0.1:$(INSPECT_PORT)/ yourself."; \
-	    $(DOCKER) run --rm -it --network host \
+	    $(DOCKER) run --rm -it -p 127.0.0.1:$(INSPECT_PORT):$(INSPECT_PORT) \
 	      --entrypoint bombadil \
 	      -v "$$PWD/out:/out:ro" \
 	      bombadil-zulip/bombadil:local \
-	      browser inspect --no-open --port $(INSPECT_PORT) "/out/$(INSTANCE)"; \
+	      browser inspect --no-open --port $(INSPECT_PORT) "/out/$(INSTANCE)/trace.bin"; \
 	fi
 
 .PHONY: typecheck
@@ -247,7 +251,7 @@ typecheck: ## Type-check spec/ against the bombadil/ checkout's TypeScript sourc
 	    echo "SKIPPED: bombadil/ is not present, and spec/tsconfig.json resolves"; \
 	    echo "         @antithesishq/bombadil/* from it. Either clone it (see"; \
 	    echo "         CHECKOUTS.md) or run 'cd spec && npm install' to resolve"; \
-	    echo "         the same 0.7.2 types from node_modules instead."; \
+	    echo "         the same 0.8.1 types from node_modules instead."; \
 	    exit 0; \
 	fi; \
 	if command -v tsc >/dev/null 2>&1; then \
