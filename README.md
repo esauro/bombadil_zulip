@@ -1,9 +1,11 @@
 # Two Bombadil instances property-testing an ephemeral Zulip
 
 [Bombadil](https://github.com/antithesishq/bombadil) is a property-based
-testing tool for UIs. This directory wires two Bombadil instances, each driving
-its own Chromium and logged in as its own Zulip user, against a single
-throwaway Zulip server brought up with Docker Compose.
+testing tool for UIs. This directory wires two Bombadil instances, each logged
+in as its own Zulip user, against a single throwaway Zulip server brought up
+with Docker Compose. One instance drives the Zulip web app in Chromium; the
+other drives the [Zulip desktop app](https://github.com/zulip/zulip-desktop),
+which is an Electron shell around the same web app.
 
 Nothing under `zulip/`, `docker-zulip/` or `bombadil/` is modified. Those three
 checkouts are read-only inputs; everything here is new and lives at the
@@ -55,7 +57,11 @@ Run `make` on its own for the full list of targets.
 
 - Docker with Compose v2 (`docker compose version`). Compose ≥ 2.20 is needed
   for `attach: false`.
-- About 4 GB of free RAM: Zulip plus two Chromium instances.
+- About 4 GB of free RAM: Zulip plus a Chromium and an Electron instance.
+- An amd64 machine, or one that can emulate it. Zulip publishes the Linux
+  desktop app for amd64 only, so that client is pinned to `linux/amd64` in
+  `compose.yaml`; on arm64 (Apple Silicon) it runs under emulation, as the
+  published Bombadil image already does.
 
 The stack was written against Docker Engine + Compose v2 on Linux. It does not
 need `docker` on the host to do anything clever -- no bind-mounted sockets, no
@@ -68,7 +74,8 @@ with one caveat about published ports noted below.
 |---|---|
 | `database`, `memcached`, `rabbitmq`, `redis` | Zulip's backing services, copied in shape from `docker-zulip/compose.yaml` |
 | `zulip` | `ghcr.io/zulip/zulip-server:12.2-0` plus a thin layer that bakes in a certificate and a seed script |
-| `bombadil-1`, `bombadil-2` | `antithesishq/bombadil:0.7.2` plus the specification and a launcher |
+| `bombadil-1` | `antithesishq/bombadil:0.7.2` plus the specification and a launcher; drives Chromium |
+| `bombadil-2` | Debian with Zulip desktop 5.14.3 and the same Bombadil binary, specification and launcher; drives the desktop app |
 
 The seeded instance contains:
 
@@ -85,7 +92,7 @@ The seeded instance contains:
 Everything is ephemeral. No named volumes are declared, so `make down` deletes
 the database along with the containers and the next run re-seeds from scratch.
 
-## The three design decisions worth knowing
+## The four design decisions worth knowing
 
 ### HTTPS is not optional
 
@@ -117,6 +124,65 @@ Chromium hard-codes the `.localhost` suffix to loopback, so a Bombadil
 container asked to open `https://zulip.localhost/` would talk to *itself*.
 `zulip.test` is a plain name resolved by Docker's DNS through a network alias
 on the `zulip` service.
+
+### The second client is the Zulip desktop app
+
+`bombadil-2` runs the same Bombadil, the same specification and the same
+launcher as `bombadil-1`, but the page under test lives inside Zulip desktop
+instead of a Chromium tab. Electron speaks the same DevTools protocol as
+Chromium, so `bombadil browser test-external` attaches to it the same way.
+Four things had to be arranged around that (`docker/zulip-desktop/`, and the
+`desktop` branch of `docker/bombadil/run.sh`):
+
+- **An image.** The Bombadil image is a Nix layered image with no package
+  manager, and Electron needs GTK, NSS and an X server. So the desktop image is
+  Debian with Zulip desktop installed from its release package (pinned by
+  version and SHA-256), and the Bombadil binary copied across from
+  `BOMBADIL_IMAGE` together with only the Nix store paths it references
+  (`nix-closure.sh`; about 70 MB instead of the 2 GB store).
+- **A display.** Electron has no headless mode, so the app runs on Xvfb.
+  To watch it, add `compose.watch.yaml`, which serves that display read-only
+  as a web page on `127.0.0.1:6080`:
+
+  ```sh
+  COMPOSE="docker compose -f compose.yaml -f compose.watch.yaml" make test
+  # then open http://127.0.0.1:6080/vnc.html?autoconnect=1&view_only=1&resize=scale
+  ```
+- **An organisation.** Zulip desktop starts on an "add your organisation"
+  screen. `run.sh` writes the app's enterprise configuration file
+  (`/etc/zulip-desktop-config/global_config.json`, `presetOrganizations`), its
+  supported way of provisioning one in advance. The app then opens the
+  organisation on the ordinary `/login/` page, and the specification's login
+  stage takes over unchanged.
+- **The right target.** Zulip desktop is a shell window (the organisation
+  sidebar) with each organisation loaded in a `<webview>` tag. The DevTools
+  protocol lists the shell as a target of type `page` and the organisation as
+  type `webview`; Bombadil attaches to the first `page` and has no option to
+  pick another, so on its own it would test the sidebar. `cdp-proxy.py` is a
+  small shim between Bombadil and Electron's debugging port that swaps those
+  two labels and relays everything else untouched.
+
+One Electron quirk is handled in the same shim. `Page.reload` sent to the
+webview reloads the *shell* (Electron 45 / Chromium 156), which destroys the
+webview and ends Bombadil's run with "page target ... was destroyed". The shim
+sends it on as a script calling `location.reload()`, which reloads the webview
+alone. History navigation and `Page.navigate` already behave.
+
+The shim also keeps native file dialogs from opening. Clicking "attach a file"
+would put a GTK file chooser on the display that nothing in the test can
+close, so the shim holds a protocol connection of its own to the webview with
+`Page.setInterceptFileChooserDialog` on (it only takes effect after
+`Page.enable` on the same connection). The page is told that no file was
+chosen; uploads are therefore not exercised, as in headless Chromium.
+
+The specification itself needed no change: what Bombadil sees inside the
+webview is the same web app, at the same origin, with the same DOM. What is
+*not* exercised is the shell around it -- the sidebar, the native menus, the
+settings pages -- because Bombadil drives one target and that target is the
+organisation.
+
+A Bombadil option to choose the target by type or URL would make the label
+swap unnecessary, and is the natural thing to ask for upstream.
 
 ## Browsing the instance yourself
 
@@ -381,8 +447,9 @@ runtime either. The spec is baked into the Bombadil image, so re-run
 
 ## How login works
 
-Each Bombadil container starts its Chromium logged out and opens
-`https://zulip.test/`, which redirects to `/login/`. The specification's login
+Each Bombadil container starts its client logged out -- Chromium opens
+`https://zulip.test/`, Zulip desktop opens its preset organisation -- and
+either way the server redirects to `/login/`. The specification's login
 stage then types the instance's email and password -- from `ZULIP_EMAIL` and
 `ZULIP_PASSWORD`, which `run.sh` writes into `spec/credentials.json` -- into the
 real form and clicks "Log in". Only when the app is on screen does random
@@ -421,7 +488,11 @@ docker/zulip-seeded/
   healthcheck.sh              /health plus the seed marker
 docker/bombadil/
   Dockerfile                  FROM antithesishq/bombadil:0.7.2, bakes in spec/
-  run.sh                      launches Chromium, then bombadil browser test-external
+  run.sh                      launches the client (Chromium or Zulip desktop), then bombadil browser test-external
+docker/zulip-desktop/
+  Dockerfile                  Debian + Zulip desktop + the Bombadil binary from the image above
+  nix-closure.sh              build-time: picks Bombadil and its dependencies out of the Nix store
+  cdp-proxy.py                presents the organisation's webview to Bombadil as the page to test
 spec/
   zulip.ts                    top-level specification
   lib/dom.ts                  extractors
@@ -444,7 +515,8 @@ self-contained (no bind mounts, no host orchestration, certificate and seed
 data baked in), which is the whole point of building the certificate at image
 build time and seeding through `post-setup.d`. The remaining changes:
 
-- replace the `build:` stanzas with pushed image references;
+- replace the `build:` stanzas with pushed image references (three images
+  now: Zulip, the Chromium client and the desktop client);
 - drop the `./out` bind mount and `--output-path`: with `ANTITHESIS_OUTPUT_DIR`
   set, Bombadil writes no trace file and reports properties as Antithesis
   assertions instead;

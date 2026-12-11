@@ -4,11 +4,19 @@
 # Bombadil's managed browser launcher hard-codes its Chromium flag list and
 # offers no passthrough (lib/bombadil-browser/src/browser.rs), so there is no
 # way to tell it to accept our self-signed certificate. We therefore launch
-# Chromium ourselves with --ignore-certificate-errors and attach with
+# the client ourselves with --ignore-certificate-errors and attach with
 # `bombadil browser test-external`.
+#
+# The client is one of two things, chosen by CLIENT (each image sets its own):
+#
+#   chromium  a plain Chromium tab on the Zulip web app. docker/bombadil.
+#   desktop   the Zulip desktop app, an Electron shell around the same web
+#             app, on a virtual display. docker/zulip-desktop.
 #
 # This is also the seam where Antithesis-specific browser flags would go later.
 set -euo pipefail
+
+: "${CLIENT:=chromium}"
 
 : "${INSTANCE:?INSTANCE must be set (e.g. user1)}"
 : "${ZULIP_ORIGIN:?ZULIP_ORIGIN must be set (e.g. https://zulip.test/)}"
@@ -151,54 +159,205 @@ done
 log "Zulip is answering ($ready_url -> 200)"
 
 # ---------------------------------------------------------------------------
-# Our own Chromium. --ignore-certificate-errors is the whole reason this
-# container does not use `bombadil browser test`.
+# The client. Each branch leaves a DevTools endpoint answering at
+# $BOMBADIL_REMOTE_DEBUGGER and sets target_args for `test-external`.
 # ---------------------------------------------------------------------------
-user_data_dir="$(mktemp -d)"
-log "launching chromium (user-data-dir=$user_data_dir)"
-chromium \
-    --headless=new \
-    --no-sandbox \
-    --disable-setuid-sandbox \
-    --disable-dev-shm-usage \
-    --disable-gpu \
-    --ignore-certificate-errors \
-    --no-proxy-server \
-    --remote-debugging-address="$CDP_HOST" \
-    --remote-debugging-port="$CDP_PORT" \
-    --remote-allow-origins='*' \
-    --user-data-dir="$user_data_dir" \
-    --window-size="${BOMBADIL_WIDTH},${BOMBADIL_HEIGHT}" \
-    --no-first-run \
-    --no-default-browser-check \
-    --disable-background-networking \
-    --disable-background-timer-throttling \
-    --disable-renderer-backgrounding \
-    --disable-component-update \
-    --disable-domain-reliability \
-    --disable-crash-reporter \
-    --no-crashpad \
-    --no-pings \
-    about:blank &
-chromium_pid=$!
-trap 'kill "$chromium_pid" 2>/dev/null || true' EXIT
+wait_for_cdp() {
+    # wait_for_cdp <port> <pid of the process that should be serving it>
+    local port="$1" pid="$2"
+    log "waiting for CDP on http://${CDP_HOST}:${port} (up to ${WAIT_FOR_CDP_SECONDS}s)"
+    local deadline=$((SECONDS + WAIT_FOR_CDP_SECONDS))
+    until curl -sf --max-time 2 "http://${CDP_HOST}:${port}/json/version" >/dev/null; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            log "ERROR: the process serving port $port exited before opening it"
+            exit 1
+        fi
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            log "ERROR: CDP did not come up on port $port in ${WAIT_FOR_CDP_SECONDS}s"
+            exit 1
+        fi
+        sleep 1
+    done
+}
 
-log "waiting for CDP on $BOMBADIL_REMOTE_DEBUGGER (up to ${WAIT_FOR_CDP_SECONDS}s)"
-deadline=$((SECONDS + WAIT_FOR_CDP_SECONDS))
-until curl -sf --max-time 2 "http://${CDP_HOST}:${CDP_PORT}/json/version" >/dev/null; do
-    if ! kill -0 "$chromium_pid" 2>/dev/null; then
-        log "ERROR: chromium exited before opening the debugging port"
-        exit 1
+launch_chromium() {
+    # --ignore-certificate-errors is the whole reason this container does not
+    # use `bombadil browser test`.
+    local user_data_dir
+    user_data_dir="$(mktemp -d)"
+    log "launching chromium (user-data-dir=$user_data_dir)"
+    chromium \
+        --headless=new \
+        --no-sandbox \
+        --disable-setuid-sandbox \
+        --disable-dev-shm-usage \
+        --disable-gpu \
+        --ignore-certificate-errors \
+        --no-proxy-server \
+        --remote-debugging-address="$CDP_HOST" \
+        --remote-debugging-port="$CDP_PORT" \
+        --remote-allow-origins='*' \
+        --user-data-dir="$user_data_dir" \
+        --window-size="${BOMBADIL_WIDTH},${BOMBADIL_HEIGHT}" \
+        --no-first-run \
+        --no-default-browser-check \
+        --disable-background-networking \
+        --disable-background-timer-throttling \
+        --disable-renderer-backgrounding \
+        --disable-component-update \
+        --disable-domain-reliability \
+        --disable-crash-reporter \
+        --no-crashpad \
+        --no-pings \
+        about:blank &
+    client_pid=$!
+    wait_for_cdp "$CDP_PORT" "$client_pid"
+    # Bombadil opens its own tab and navigates it to the origin.
+    target_args=(--create-target)
+}
+
+# Prefixes the last lines of a log file, for an error report.
+tail_log() {
+    tail -n 20 "$1" 2>/dev/null | while IFS= read -r line; do log "  $line"; done
+}
+
+launch_desktop() {
+    : "${ZULIP_DESKTOP_BIN:=/opt/Zulip/zulip}"
+    : "${XVFB_DISPLAY:=:99}"
+    : "${CDP_PROXY_PORT:=9223}"
+    : "${WAIT_FOR_WEBVIEW_SECONDS:=120}"
+
+    # Electron has no headless mode. The screen and the window are made larger
+    # than the viewport Bombadil emulates, so that after the sidebar and menu
+    # bar are taken off, the organisation's view is still at least that big.
+    local screen_width=$((BOMBADIL_WIDTH + 200)) screen_height=$((BOMBADIL_HEIGHT + 200))
+    log "starting Xvfb on $XVFB_DISPLAY (${screen_width}x${screen_height})"
+    Xvfb "$XVFB_DISPLAY" -screen 0 "${screen_width}x${screen_height}x24" -nolisten tcp \
+        >"$HOME/xvfb.log" 2>&1 &
+    local xvfb_pid=$!
+    export DISPLAY="$XVFB_DISPLAY"
+    local deadline=$((SECONDS + 30))
+    until [ -S "/tmp/.X11-unix/X${XVFB_DISPLAY#:}" ]; do
+        if ! kill -0 "$xvfb_pid" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+            log "ERROR: Xvfb did not start:"
+            tail_log "$HOME/xvfb.log"
+            exit 1
+        fi
+        sleep 0.2
+    done
+
+    # Optional: let a person watch. DESKTOP_VIEW_PORT serves the display as a
+    # noVNC web page (compose.watch.yaml sets it and publishes the port). The
+    # view is read-only, so looking does not put input into the test.
+    if [ -n "${DESKTOP_VIEW_PORT:-}" ]; then
+        x11vnc -display "$XVFB_DISPLAY" -localhost -rfbport 5900 -forever -shared \
+            -viewonly -nopw -quiet >"$HOME/x11vnc.log" 2>&1 &
+        websockify --web /usr/share/novnc "0.0.0.0:${DESKTOP_VIEW_PORT}" 127.0.0.1:5900 \
+            >"$HOME/websockify.log" 2>&1 &
+        log "display viewable on port $DESKTOP_VIEW_PORT: /vnc.html?autoconnect=1&view_only=1&resize=scale"
     fi
-    if [ "$SECONDS" -ge "$deadline" ]; then
-        log "ERROR: CDP did not come up in ${WAIT_FOR_CDP_SECONDS}s"
+
+    # Zulip desktop starts on an "add your organisation" screen. Its supported
+    # way of provisioning one in advance is the enterprise configuration file
+    # (zulip-desktop, docs/Enterprise.md): on first start the app fetches
+    # /api/v1/server_settings from each preset organisation and adds it, which
+    # lands the organisation's view on the ordinary /login/ page -- where the
+    # specification's login stage takes over exactly as it does in Chromium.
+    #
+    # autoUpdate and errorReporting are off so the app makes no requests to
+    # GitHub or Sentry during a test. trayIcon is off because there is no tray.
+    local preset="${ZULIP_ORIGIN%/}"
+    cat >/etc/zulip-desktop-config/global_config.json <<EOF
+{
+  "presetOrganizations": ["$(json_escape "$preset")"],
+  "autoUpdate": false,
+  "errorReporting": false,
+  "trayIcon": false
+}
+EOF
+
+    # Where the main window opens (electron-window-state reads this).
+    local config_dir="$HOME/.config/Zulip/config"
+    mkdir -p "$config_dir"
+    cat >"$config_dir/window-state.json" <<EOF
+{
+  "x": 0,
+  "y": 0,
+  "width": $screen_width,
+  "height": $screen_height,
+  "isMaximized": false,
+  "isFullScreen": false,
+  "displayBounds": {"x": 0, "y": 0, "width": $screen_width, "height": $screen_height}
+}
+EOF
+
+    log "launching Zulip desktop ($ZULIP_DESKTOP_BIN), preset organisation $preset"
+    # Chromium switches are honoured by Electron. --password-store=basic keeps
+    # it from looking for a desktop keyring that is not there.
+    "$ZULIP_DESKTOP_BIN" \
+        --no-sandbox \
+        --disable-dev-shm-usage \
+        --disable-gpu \
+        --ignore-certificate-errors \
+        --no-proxy-server \
+        --password-store=basic \
+        --remote-debugging-port="$CDP_PORT" \
+        --remote-allow-origins='*' \
+        --disable-background-timer-throttling \
+        --disable-renderer-backgrounding \
+        >"$HOME/zulip-desktop.log" 2>&1 &
+    client_pid=$!
+    wait_for_cdp "$CDP_PORT" "$client_pid"
+
+    # The organisation is loaded in a <webview> inside the shell window, which
+    # the DevTools protocol lists as a target of type "webview". Wait for it:
+    # attaching before it exists would leave Bombadil with nothing to test.
+    log "waiting for the organisation's webview (up to ${WAIT_FOR_WEBVIEW_SECONDS}s)"
+    deadline=$((SECONDS + WAIT_FOR_WEBVIEW_SECONDS))
+    until curl -sf --max-time 2 "http://${CDP_HOST}:${CDP_PORT}/json/list" \
+        | tr -d ' \n' | grep -q '"type":"webview"'; do
+        if ! kill -0 "$client_pid" 2>/dev/null; then
+            log "ERROR: Zulip desktop exited. Last lines of its log:"
+            tail_log "$HOME/zulip-desktop.log"
+            exit 1
+        fi
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            log "ERROR: no webview target after ${WAIT_FOR_WEBVIEW_SECONDS}s. Targets:"
+            log "  $(curl -sf "http://${CDP_HOST}:${CDP_PORT}/json/list" | tr -d '\n' || true)"
+            log "Last lines of the Zulip desktop log:"
+            tail_log "$HOME/zulip-desktop.log"
+            exit 1
+        fi
+        sleep 1
+    done
+
+    # Bombadil attaches to the first target of type "page", which here is the
+    # shell and not Zulip. cdp-proxy.py relabels the targets so that the
+    # webview is the page Bombadil finds; see the comment at the top of it.
+    CDP_PROXY_HOST="$CDP_HOST" CDP_PROXY_PORT="$CDP_PROXY_PORT" \
+        CDP_UPSTREAM_HOST="$CDP_HOST" CDP_UPSTREAM_PORT="$CDP_PORT" \
+        python3 /cdp-proxy.py &
+    local proxy_pid=$!
+    wait_for_cdp "$CDP_PROXY_PORT" "$proxy_pid"
+    BOMBADIL_REMOTE_DEBUGGER="http://${CDP_HOST}:${CDP_PROXY_PORT}"
+    # No --create-target: Electron cannot open tabs, and the page to test
+    # already exists.
+    target_args=()
+}
+
+client_pid=""
+target_args=()
+case "$CLIENT" in
+    chromium) launch_chromium ;;
+    desktop) launch_desktop ;;
+    *)
+        log "ERROR: unknown CLIENT '$CLIENT' (expected chromium or desktop)"
         exit 1
-    fi
-    sleep 1
-done
+        ;;
+esac
 # Logged so that, if chromiumoxide ever refuses the http form, the websocket
 # URL to put in BOMBADIL_REMOTE_DEBUGGER is right here in the output.
-log "CDP up: $(curl -sf "http://${CDP_HOST}:${CDP_PORT}/json/version" || true)"
+log "CDP up ($CLIENT): $(curl -sf "${BOMBADIL_REMOTE_DEBUGGER%/}/json/version" | tr -d '\n' || true)"
 
 # ---------------------------------------------------------------------------
 # No cookie is handed over: the browser starts logged out at $ZULIP_ORIGIN,
@@ -214,7 +373,7 @@ log "logging in through the web form as $ZULIP_EMAIL"
 cd "$work"
 exec bombadil browser test-external \
     --remote-debugger "$BOMBADIL_REMOTE_DEBUGGER" \
-    --create-target \
+    ${target_args[@]+"${target_args[@]}"} \
     --time-limit "$BOMBADIL_TIME_LIMIT" \
     --width "$BOMBADIL_WIDTH" \
     --height "$BOMBADIL_HEIGHT" \

@@ -1,4 +1,5 @@
-# Two Bombadil instances property-testing one ephemeral Zulip.
+# Two Bombadil instances property-testing one ephemeral Zulip: one drives the
+# web app in Chromium, the other drives the Zulip desktop (Electron) app.
 #
 # This is our own compose file rather than an override of docker-zulip's,
 # because that one is built around Docker secrets sourced from a .gitignored
@@ -197,8 +198,22 @@ services:
       ZULIP_EMAIL: ${ZULIP_USER1_EMAIL:-bombadil1@zulip.test}
       ZULIP_PASSWORD: ${ZULIP_USER1_PASSWORD}
 
+  # The second client is the Zulip desktop app rather than a Chromium tab:
+  # same Bombadil, same specification, same launcher (docker/bombadil/run.sh
+  # with CLIENT=desktop), but the page under test lives inside an Electron
+  # shell on a virtual display. See docker/zulip-desktop/Dockerfile.
   bombadil-2:
     <<: *bombadil
+    build:
+      context: .
+      dockerfile: docker/zulip-desktop/Dockerfile
+      args:
+        BOMBADIL_IMAGE: ${BOMBADIL_IMAGE:-antithesishq/bombadil:0.7.2}
+    image: bombadil-zulip/zulip-desktop:local
+    # Zulip publishes the Linux desktop app for amd64 only, and the Bombadil
+    # binary copied into this image is amd64 too. Pinned so that an arm64 host
+    # builds and runs it under emulation instead of failing halfway through.
+    platform: linux/amd64
     environment:
       <<: *bombadil-env
       INSTANCE: user2
