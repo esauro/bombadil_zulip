@@ -110,7 +110,7 @@ bombadil-image: ## Build the Bombadil base image from bombadil/ with nix and loa
 	echo "and run 'make build'."
 
 .PHONY: build
-build: env ## Build both images (Zulip with the baked cert and seed hook, Bombadil with the spec)
+build: env ## Build the images (Zulip with the baked cert and seed hook, and the two Bombadil clients with the spec)
 	$(COMPOSE_BUILD) build
 
 .PHONY: up
@@ -180,8 +180,8 @@ diagnose: ## Show why Zulip is not healthy: health-check output plus the seeding
 	@echo "Full log: make logs-zulip"
 
 .PHONY: test
-test: up ## Run both Bombadil instances to completion and fail if either reports a violation
-	@echo "==> running two Bombadil instances (time limit from BOMBADIL_TIME_LIMIT in .env)"
+test: up ## Run both Bombadil instances (Chromium and Zulip desktop) to completion and fail if either reports a violation
+	@echo "==> running two Bombadil instances: bombadil-1 on Chromium, bombadil-2 on Zulip desktop (time limit from BOMBADIL_TIME_LIMIT in .env)"
 	$(COMPOSE_BUILD) up --build --detach bombadil-1 bombadil-2
 	@# Attached `up` is not usable here: compose would also wait for the
 	@# long-running zulip container. `logs --follow` streams both workloads

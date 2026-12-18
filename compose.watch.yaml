@@ -1,0 +1,15 @@
+# Optional overlay: watch the Zulip desktop client while it is being tested.
+#
+#   COMPOSE="docker compose -f compose.yaml -f compose.watch.yaml" make test
+#   open "http://127.0.0.1:6080/vnc.html?autoconnect=1&view_only=1&resize=scale"
+#
+# The desktop app runs on a virtual display inside the bombadil-2 container.
+# With DESKTOP_VIEW_PORT set, run.sh serves that display as a read-only noVNC
+# page. It is published on loopback only and has no password: this is for
+# looking at a throwaway test stack on your own machine.
+services:
+  bombadil-2:
+    environment:
+      DESKTOP_VIEW_PORT: "6080"
+    ports:
+      - "127.0.0.1:${DESKTOP_VIEW_HOST_PORT:-6080}:6080"
