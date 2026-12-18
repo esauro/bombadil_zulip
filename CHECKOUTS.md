@@ -13,7 +13,7 @@ git clone https://github.com/zulip/docker-zulip.git
 git -C docker-zulip checkout 4e575b63ba2fdbaff1f2a6d1409d15ebfe4e6202   # helm-2.2.0
 
 git clone git@github.com:antithesishq/bombadil.git
-git -C bombadil checkout 4d4871162b1841742682b56dfb2a2e982242a81b   # v0.7.2
+git -C bombadil checkout 982d99a651d3f5680aa8fa7f08476ebe7e8e5b17   # v0.8.1
 ```
 
 ## What actually needs them
@@ -24,7 +24,7 @@ Nothing at runtime. The stack runs entirely from published images, pinned in
 | `.env` variable  | Value                                |
 | ---------------- | ------------------------------------ |
 | `ZULIP_IMAGE`    | `ghcr.io/zulip/zulip-server:12.2-0`  |
-| `BOMBADIL_IMAGE` | `antithesishq/bombadil:0.7.2`        |
+| `BOMBADIL_IMAGE` | `antithesishq/bombadil:0.8.1`        |
 
 So `make test` works on a machine with none of the three cloned. The checkouts
 are needed only for:
@@ -33,7 +33,7 @@ are needed only for:
   `@antithesishq/bombadil/*` onto `../bombadil/lib/bombadil/src/specification/`,
   so the specification type-checks against the same sources the pinned image
   runs. Without `bombadil/`, run `cd spec && npm install` instead and the
-  `@antithesishq/bombadil` devDependency (pinned to the same 0.7.2) serves the
+  `@antithesishq/bombadil` devDependency (pinned to the same 0.8.1) serves the
   same purpose.
 - **`make inspect`** -- falls back to `bombadil/target/debug/bombadil` if no
   `bombadil` is on `PATH`; otherwise it uses the container image.

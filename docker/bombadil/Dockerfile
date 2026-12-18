@@ -3,7 +3,7 @@
 # The published image already contains chromium, bash, coreutils, curl and
 # fonts, and Bombadil bundles specification TypeScript with its own resolver,
 # so spec/ is copied in as-is with no node_modules and no build step.
-ARG BOMBADIL_IMAGE=antithesishq/bombadil:0.7.2
+ARG BOMBADIL_IMAGE=antithesishq/bombadil:0.8.1
 FROM ${BOMBADIL_IMAGE}
 
 USER root
@@ -32,11 +32,12 @@ RUN set -eu; \
 # Bombadil fetches the debugger's /json/version with reqwest, whose rustls
 # platform verifier loads the system CA store when the client is created --
 # even for that plain-http request -- and fails outright when the store is
-# empty. The Nix image ships no CA bundle (upstream's own test harness exports
-# SSL_CERT_FILE for exactly this reason, lib/nix/default.nix), so without this
-# `bombadil browser test-external` dies with
+# empty. The 0.7.2 image shipped no CA bundle, and `bombadil browser
+# test-external` died with
 # "failed to get web_socket_remote_debugger URL after 5 attempts".
-# Borrow a bundle from a stock image and point at it explicitly.
+# The 0.8.x image does ship cacert and sets SSL_CERT_FILE itself
+# (lib/nix/docker.nix), so this is now redundant but harmless; it is kept so a
+# locally built or older base image behaves the same.
 COPY --from=alpine:3.21 /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 

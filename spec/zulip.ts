@@ -107,9 +107,10 @@ const stages: ActionGenerator<ActionTemplate> = actions(() => {
   return explore.generate();
 });
 
-// Every emitted action passes through sanitizeActions: Bombadil 0.7.2 rejects
-// the fingerprint its own `getFingerprint` builds for Zulip's `<a href="">`
-// icon links, and that rejection ends the run. See ./lib/fingerprint.ts.
+// Every emitted action passes through sanitizeActions: Bombadil 0.7.2 rejected
+// the fingerprint its own `getFingerprint` built for Zulip's `<a href="">`
+// icon links, and that rejection ended the run. Fixed upstream by 0.8.1, so
+// this is now only a guard. See ./lib/fingerprint.ts.
 export const zulipActions: ActionGenerator<ActionTemplate> = actions(() =>
   sanitizeActions(stages.generate()),
 );

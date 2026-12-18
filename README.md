@@ -40,7 +40,7 @@ database away by design.
 
 ```bash
 BOMBADIL_TIME_LIMIT=30m make test    # longer run
-make inspect INSTANCE=user1          # browse the trace and screenshots
+make inspect INSTANCE=user1          # browse out/user1/trace.bin (trace and screenshots)
 make down                            # throw the whole instance away
 ```
 
@@ -74,7 +74,7 @@ with one caveat about published ports noted below.
 |---|---|
 | `database`, `memcached`, `rabbitmq`, `redis` | Zulip's backing services, copied in shape from `docker-zulip/compose.yaml` |
 | `zulip` | `ghcr.io/zulip/zulip-server:12.2-0` plus a thin layer that bakes in a certificate and a seed script |
-| `bombadil-1` | `antithesishq/bombadil:0.7.2` plus the specification and a launcher; drives Chromium |
+| `bombadil-1` | `antithesishq/bombadil:0.8.1` plus the specification and a launcher; drives Chromium |
 | `bombadil-2` | Debian with Zulip desktop 5.14.3 and the same Bombadil binary, specification and launcher; drives the desktop app |
 
 The seeded instance contains:
@@ -224,8 +224,9 @@ make shell          # a shell inside the Zulip container
 Exit 132 is SIGILL. `sudo dmesg | grep traps` shows
 `bombadil[...] trap invalid opcode ... in bombadil`, and the faulting
 instruction is AVX-512 (`vpmovsxbq ... %zmm2`). The published
-`antithesishq/bombadil:0.7.2` image contains a block of AVX-512 code (the
-Zig-built `libghostty-vt`, compiled for the CI runner's CPU), so it dies on
+`antithesishq/bombadil` image can contain a block of AVX-512 code (the
+Zig-built `libghostty-vt`, compiled for the CI runner's CPU; seen with 0.7.2,
+not re-checked on 0.8.1), in which case it dies on
 any CPU without AVX-512 -- Intel Arrow Lake / Meteor Lake, most consumer
 parts since Alder Lake. `bombadil --version` still works because the
 subcommand never reaches that code.
@@ -487,7 +488,7 @@ docker/zulip-seeded/
   seed.py                     channel, messages, sessions, and the assertions
   healthcheck.sh              /health plus the seed marker
 docker/bombadil/
-  Dockerfile                  FROM antithesishq/bombadil:0.7.2, bakes in spec/
+  Dockerfile                  FROM antithesishq/bombadil:0.8.1, bakes in spec/
   run.sh                      launches the client (Chromium or Zulip desktop), then bombadil browser test-external
 docker/zulip-desktop/
   Dockerfile                  Debian + Zulip desktop + the Bombadil binary from the image above
@@ -497,12 +498,12 @@ spec/
   zulip.ts                    top-level specification
   lib/dom.ts                  extractors
   lib/actions.ts              staged login, return-to-login and compose generators
-  lib/fingerprint.ts          works around a 0.7.2 fingerprint bug Zulip's DOM triggers
+  lib/fingerprint.ts          guards against a 0.7.2 fingerprint bug (fixed upstream by 0.8.1)
   lib/properties.ts           Zulip properties
   lib/console.ts              filtered console-error property
   lib/credentials.ts          per-instance identity
   credentials.json            overwritten per instance at container start (email, password, marker, channel, topic)
-out/                          traces and screenshots, one directory per instance
+out/                          one directory per instance, each holding trace.bin (screenshots embedded)
 ```
 
 The directory is `spec/`, not `bombadil/` -- that name is taken by the upstream
