@@ -3,7 +3,7 @@
 # The published image already contains chromium, bash, coreutils, curl and
 # fonts, and Bombadil bundles specification TypeScript with its own resolver,
 # so spec/ is copied in as-is with no node_modules and no build step.
-ARG BOMBADIL_IMAGE=antithesishq/bombadil:0.8.1
+ARG BOMBADIL_IMAGE=antithesishq/bombadil:0.9.0
 FROM ${BOMBADIL_IMAGE}
 
 USER root

@@ -251,7 +251,7 @@ typecheck: ## Type-check spec/ against the bombadil/ checkout's TypeScript sourc
 	    echo "SKIPPED: bombadil/ is not present, and spec/tsconfig.json resolves"; \
 	    echo "         @antithesishq/bombadil/* from it. Either clone it (see"; \
 	    echo "         CHECKOUTS.md) or run 'cd spec && npm install' to resolve"; \
-	    echo "         the same 0.8.1 types from node_modules instead."; \
+	    echo "         the same 0.9.0 types from node_modules instead."; \
 	    exit 0; \
 	fi; \
 	if command -v tsc >/dev/null 2>&1; then \
