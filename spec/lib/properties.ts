@@ -149,9 +149,8 @@ export const connectionRecovers: Formula = always(
 /**
  * The last action was a click on the compose box's Send button.
  *
- * Checked on the serialised action rather than through the `Action` type:
- * fingerprints arrive from the Rust side in snake_case, which the TypeScript
- * type does not reflect, and the button's id is the same either way.
+ * Since Bombadil 0.9.0 `lastAction` has the same shape as the `Action` type
+ * (camelCase fingerprint and all), so the button's id can be read directly.
  */
 function sendClicked(): boolean {
   const action = lastAction.current;
@@ -159,7 +158,7 @@ function sendClicked(): boolean {
     action !== null &&
     typeof action === "object" &&
     "Click" in action &&
-    JSON.stringify(action).includes("compose-send-button")
+    action.Click.fingerprint.id === "compose-send-button"
   );
 }
 

@@ -1,6 +1,6 @@
 // Guards against an inconsistency in Bombadil 0.7.2's element fingerprints.
 //
-// Fixed upstream by 0.8.1 (the pinned version): `getFingerprint` now maps blank
+// Fixed upstream by 0.8.1: `getFingerprint` now maps blank
 // attributes to null before deciding on a structural path. The Rust-side check
 // is still there, so this stays as a cheap guard for fingerprints the spec
 // builds itself; it can be deleted once a full run without it is clean. What

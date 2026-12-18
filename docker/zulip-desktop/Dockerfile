@@ -14,7 +14,7 @@
 #
 # Classic-builder compatible, like the other Dockerfiles here (no RUN --mount,
 # no heredocs, no COPY --link).
-ARG BOMBADIL_IMAGE=antithesishq/bombadil:0.8.1
+ARG BOMBADIL_IMAGE=antithesishq/bombadil:0.9.0
 FROM ${BOMBADIL_IMAGE} AS bombadil
 
 # ---------------------------------------------------------------------------
